@@ -167,7 +167,8 @@ smoothed lift, `(observed + 2) / (expected + 2)` shared baskets, so a pair seen 
 cannot outrank a well-supported one; `lift` is still reported raw.
 
 Events are idempotent by `id`: a retry returns `200` and changes nothing.
-`occurredAt` must be a valid date no more than 24 hours ahead. A batch is validated
+`occurredAt` must be a valid date no more than 24 hours ahead; the engine enforces this
+in `ingestEvent`, so it also holds when you use it from code. A batch is validated
 as a whole: one invalid event rejects it with `400` and nothing is stored.
 
 Example purchase ingestion:

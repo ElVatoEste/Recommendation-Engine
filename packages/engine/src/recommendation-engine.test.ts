@@ -279,10 +279,40 @@ describe("RecommendationEngine", () => {
     const store = new InMemoryEventStore();
     const engine = new RecommendationEngine(store);
 
-    expect(engine.defineExperiment({ id: "bad", variants: [] })).rejects.toThrow(
+    await expect(engine.defineExperiment({ id: "bad", variants: [] })).rejects.toThrow(
       "at least one variant",
     );
     expect(await store.count()).toBe(0);
+  });
+
+  it("rejects invalid events before storing them", async () => {
+    const store = new InMemoryEventStore();
+    const engine = new RecommendationEngine(store);
+    const [valid] = seedEvents;
+
+    for (const occurredAt of ["ayer", "2099-01-01T00:00:00.000Z"]) {
+      await expect(engine.ingestEvent({ ...valid, occurredAt })).rejects.toThrow(
+        "Event.occurredAt",
+      );
+    }
+    await expect(
+      engine.ingestEvent({ ...valid, items: [] } as RecommendationEvent),
+    ).rejects.toThrow("at least one item");
+
+    expect(await store.count()).toBe(0);
+    expect(engine.getSnapshot().totalEvents).toBe(0);
+  });
+
+  it("hands subscribers the normalized event", async () => {
+    const engine = new RecommendationEngine(new InMemoryEventStore());
+    const received: string[] = [];
+    engine.subscribe((event) => received.push(event.occurredAt));
+
+    await engine.ingestEvent({
+      ...seedEvents[0],
+      occurredAt: "2026-07-04T10:00:00-06:00",
+    });
+    expect(received).toEqual(["2026-07-04T16:00:00.000Z"]);
   });
 
   it("refreshes product similarity after a purchase", async () => {
