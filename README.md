@@ -133,14 +133,11 @@ RUN_PG_TESTS=1 DATABASE_URL=postgres://app:app@localhost:5432/recommendation_eng
 ## Use it as a library
 
 The engine runs in-process on Node or Bun (ESM only); the API, CLI and web app are not
-needed. Build an installable package from this repo:
+needed:
 
 ```bash
-bun install
-bun pm pack            # builds dist/ and writes recommendation-engine-0.1.0.tgz
+npm install recommendation-engine   # or: bun add recommendation-engine
 ```
-
-Install that file in your project with `npm install <path-to.tgz>` or `bun add <path-to.tgz>`:
 
 ```ts
 import { InMemoryEventStore, RecommendationEngine } from "recommendation-engine";
@@ -167,6 +164,8 @@ To keep events between runs, pass `new PostgresEventStore(connectionString)` ins
 (apply `migrations/001_postgres_event_store.sql` once, included in the package) and call
 `await engine.initialize()` at startup to load them. Any object implementing the exported
 `EventStore` interface works too.
+
+To try unpublished changes, run `bun pm pack` in this repo and install the `.tgz` it writes.
 
 ## API
 

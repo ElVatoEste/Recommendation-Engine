@@ -2,7 +2,6 @@
   "name": "recommendation-engine",
   "version": "0.1.0",
   "description": "A modular recommendation engine built from first principles with event-driven ingestion, product statistics, and explainable ranking layers.",
-  "private": true,
   "license": "MIT",
   "type": "module",
   "exports": {
