@@ -19,6 +19,9 @@ function hashFraction(value: string): number {
   return ((hash >>> 0) % 1_000_000) / 1_000_000;
 }
 
+/** Below this many impressions a variant cannot be called the best. */
+export const MIN_IMPRESSIONS = 30;
+
 /**
  * A/B testing registry.
  *
@@ -37,9 +40,6 @@ export class ExperimentRegistry {
       throw new Error("An experiment needs at least one variant.");
     }
     this.configs.set(config.id, config);
-    if (!this.outcomes.has(config.id)) {
-      this.outcomes.set(config.id, new Map());
-    }
   }
 
   list(): ExperimentConfig[] {
@@ -82,11 +82,12 @@ export class ExperimentRegistry {
     variantId: string,
     accepted: boolean,
   ): void {
-    if (!this.configs.has(experimentId)) {
-      return;
-    }
+    // Kept even when the experiment is not defined yet: on replay, outcomes can
+    // come before the definition.
+    const perVariant =
+      this.outcomes.get(experimentId) ?? new Map<string, Counts>();
+    this.outcomes.set(experimentId, perVariant);
 
-    const perVariant = this.outcomes.get(experimentId)!;
     const counts = perVariant.get(variantId) ?? { impressions: 0, acceptances: 0 };
     counts.impressions += 1;
     if (accepted) {
@@ -121,15 +122,15 @@ export class ExperimentRegistry {
       };
     });
 
-    // Best variant requires at least one impression to avoid rewarding silence.
+    // A winner needs at least two variants with enough impressions to compare.
     const ranked = variants
-      .filter((variant) => variant.impressions > 0)
+      .filter((variant) => variant.impressions >= MIN_IMPRESSIONS)
       .sort((left, right) => right.acceptanceRate - left.acceptanceRate);
 
     return {
       experimentId,
       variants,
-      bestVariant: ranked[0]?.variantId,
+      bestVariant: ranked.length > 1 ? ranked[0]?.variantId : undefined,
     };
   }
 }

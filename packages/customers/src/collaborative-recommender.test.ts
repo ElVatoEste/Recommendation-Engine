@@ -43,7 +43,7 @@ describe("customer profiles and collaborative filtering", () => {
 
   it("ranks similar customers by Jaccard overlap", () => {
     const recommender = new CollaborativeRecommender();
-    const similar = recommender.getSimilarCustomers("a", tracker.getProductSets());
+    const similar = recommender.getSimilarCustomers("a", tracker.getRelatedProductSets("a"));
 
     expect(similar[0]?.customerId).toBe("b");
     expect(similar[0]?.score).toBe(0.6667);
@@ -54,7 +54,7 @@ describe("customer profiles and collaborative filtering", () => {
 
   it("recommends products bought by similar customers only", () => {
     const recommender = new CollaborativeRecommender();
-    const recs = recommender.recommend("a", tracker.getProductSets());
+    const recs = recommender.recommend("a", tracker.getRelatedProductSets("a"));
 
     expect(recs).toHaveLength(1);
     expect(recs[0]?.productId).toBe("butter");
@@ -62,9 +62,25 @@ describe("customer profiles and collaborative filtering", () => {
     expect(recs[0]?.score).toBe(0.6667);
   });
 
+  it("lets only the 20 closest customers vote", () => {
+    const crowd = new CustomerProfileTracker();
+    crowd.registerPurchase(purchase("me", ["bread", "milk"], "me"));
+    for (let index = 0; index < 20; index += 1) {
+      crowd.registerPurchase(purchase(`near-${index}`, ["bread", "milk", "butter"], `n${index}`));
+      crowd.registerPurchase(purchase(`far-${index}`, ["bread", "tv", "sofa", "lamp"], `f${index}`));
+    }
+
+    const recs = new CollaborativeRecommender().recommend(
+      "me",
+      crowd.getRelatedProductSets("me"),
+    );
+    expect(recs.map((r) => r.productId)).toEqual(["butter"]);
+    expect(recs[0]?.supportingCustomers).toBe(20);
+  });
+
   it("returns nothing for an unknown customer", () => {
     const recommender = new CollaborativeRecommender();
-    expect(recommender.recommend("z", tracker.getProductSets())).toEqual([]);
+    expect(recommender.recommend("z", tracker.getRelatedProductSets("z"))).toEqual([]);
     expect(tracker.getProfile("z")).toBeUndefined();
   });
 });

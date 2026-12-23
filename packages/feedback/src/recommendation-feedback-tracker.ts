@@ -13,17 +13,24 @@ function pairKey(sourceProductId: string, targetProductId: string): string {
   return `${sourceProductId}=>${targetProductId}`;
 }
 
+const PRIOR_STRENGTH = 2;
+
 /**
- * Laplace-smoothed acceptance rate mapped to a multiplier centered at 1.0.
- *
- * rate = (accepted + 1) / (accepted + ignored + 2) lands in (0, 1) with 0.5
- * as the no-evidence prior; doubling it yields a factor in (0, 2) where 1.0 is
- * neutral, > 1 boosts a well-received recommendation, and < 1 penalizes an
- * ignored one.
+ * Acceptance rate smoothed toward a prior. The default prior of 0.5 makes it
+ * Laplace smoothing: (accepted + 1) / (accepted + ignored + 2).
  */
-function toFactor(counts: FeedbackCounts): number {
-  const rate =
-    (counts.accepted + 1) / (counts.accepted + counts.ignored + 2);
+function toRate(counts: FeedbackCounts, prior = 0.5): number {
+  return (
+    (counts.accepted + PRIOR_STRENGTH * prior) /
+    (counts.accepted + counts.ignored + PRIOR_STRENGTH)
+  );
+}
+
+/**
+ * Maps a rate in (0, 1) to a multiplier in (0, 2) where 1.0 is neutral, > 1
+ * boosts a well-received recommendation, and < 1 penalizes an ignored one.
+ */
+function toFactor(rate: number): number {
   return Number((2 * rate).toFixed(4));
 }
 
@@ -40,21 +47,29 @@ export class RecommendationFeedbackTracker {
   }
 
   /**
-   * Feedback multiplier for a recommendation. A source-specific signal is used
-   * when available; otherwise it falls back to the target's global feedback,
-   * and to a neutral 1.0 when there is no evidence yet.
+   * Feedback multiplier for a recommendation. Source-specific feedback is
+   * smoothed toward the target's feedback from every other source, so a single
+   * pair outcome cannot override strong global evidence. Neutral 1.0 when there
+   * is no evidence yet.
    */
   getFactor(targetProductId: string, sourceProductId?: string): number {
-    if (sourceProductId) {
-      const pair = this.byPair.get(pairKey(sourceProductId, targetProductId));
-
-      if (pair && pair.accepted + pair.ignored > 0) {
-        return toFactor(pair);
-      }
+    const target = this.byTarget.get(targetProductId);
+    if (!target) {
+      return 1;
     }
 
-    const target = this.byTarget.get(targetProductId);
-    return target ? toFactor(target) : 1;
+    const pair = sourceProductId
+      ? this.byPair.get(pairKey(sourceProductId, targetProductId))
+      : undefined;
+    if (!pair) {
+      return toFactor(toRate(target));
+    }
+
+    const elsewhere = {
+      accepted: target.accepted - pair.accepted,
+      ignored: target.ignored - pair.ignored,
+    };
+    return toFactor(toRate(pair, toRate(elsewhere)));
   }
 
   getStats(): FeedbackStats[] {
@@ -63,13 +78,8 @@ export class RecommendationFeedbackTracker {
         targetProductId,
         accepted: counts.accepted,
         ignored: counts.ignored,
-        acceptanceRate: Number(
-          (
-            (counts.accepted + 1) /
-            (counts.accepted + counts.ignored + 2)
-          ).toFixed(4),
-        ),
-        factor: toFactor(counts),
+        acceptanceRate: Number(toRate(counts).toFixed(4)),
+        factor: toFactor(toRate(counts)),
       }))
       .sort((left, right) => {
         if (right.factor !== left.factor) {

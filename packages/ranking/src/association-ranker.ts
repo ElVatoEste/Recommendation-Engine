@@ -1,7 +1,6 @@
 import type {
   AssociationRecommendation,
   CoPurchaseEdge,
-  ProductStats,
 } from "../../shared/src/index.ts";
 
 /**
@@ -13,38 +12,42 @@ export type FeedbackFactorProvider = (
   sourceProductId: string,
 ) => number;
 
+/** Pseudo-count pulling the lift of rarely seen pairs toward a neutral 1.0. */
+const LIFT_PRIOR = 2;
+
 export class AssociationRanker {
   rank(
     sourceProductId: string,
     coPurchases: CoPurchaseEdge[],
-    productStats: ProductStats[],
+    purchaseCount: (productId: string) => number,
     totalPurchases: number,
     limit = 10,
     feedbackFactor: FeedbackFactorProvider = () => 1,
   ): AssociationRecommendation[] {
-    const statsByProduct = new Map(
-      productStats.map((stats) => [stats.productId, stats]),
-    );
-    const sourceStats = statsByProduct.get(sourceProductId);
+    const sourceCount = purchaseCount(sourceProductId);
 
-    if (!sourceStats || sourceStats.purchaseCount === 0 || totalPurchases === 0) {
+    if (sourceCount === 0 || totalPurchases === 0) {
       return [];
     }
 
     return coPurchases
       .map((edge) => {
-        const targetStats = statsByProduct.get(edge.relatedProductId);
+        const targetCount = purchaseCount(edge.relatedProductId);
 
-        if (!targetStats || targetStats.purchaseCount === 0) {
+        if (targetCount === 0) {
           return null;
         }
 
         const support = edge.coPurchaseCount / totalPurchases;
-        const confidence = edge.coPurchaseCount / sourceStats.purchaseCount;
-        const targetProbability = targetStats.purchaseCount / totalPurchases;
-        const lift = targetProbability === 0 ? 0 : confidence / targetProbability;
+        const confidence = edge.coPurchaseCount / sourceCount;
+        const targetProbability = targetCount / totalPurchases;
+        const lift = confidence / targetProbability;
+        // Raw lift explodes for rare pairs: one shared basket out of 10k gives 10000.
+        const expected = sourceCount * targetProbability;
+        const smoothedLift =
+          (edge.coPurchaseCount + LIFT_PRIOR) / (expected + LIFT_PRIOR);
         const factor = feedbackFactor(edge.relatedProductId, sourceProductId);
-        const adjustedScore = lift * factor;
+        const adjustedScore = smoothedLift * factor;
 
         return {
           sourceProductId,

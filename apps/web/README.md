@@ -44,7 +44,7 @@ graph, and the ranking shift at each stage.
 
 ## Hybrid weights
 
-The hybrid ranker blends four strategies. In the Sandbox you tune their weights live,
+The hybrid ranker blends five strategies. In the Sandbox you tune their weights live,
 and the weights are remembered **per customer** — so you can boost one shopper and
 lower another independently.
 
@@ -54,9 +54,10 @@ lower another independently.
 | Association | Co-purchase rules ("bought X also bought Y") |
 | Collaborative | What similar customers bought |
 | Trend | Products accelerating within the trend window |
+| Embedding | Products bought in the same contexts as what the customer owns |
 
 Weights are sent to `GET /recommendations/hybrid` as `wPop`, `wAssoc`, `wCollab`,
-`wTrend`; the blend is normalized, so only the ratio between them matters.
+`wTrend`, `wEmbed`; the blend is normalized, so only the ratio between them matters.
 
 ## Project layout
 

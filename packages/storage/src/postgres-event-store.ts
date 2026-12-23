@@ -9,8 +9,8 @@ export class PostgresEventStore implements EventStore {
     this.pool = new Pool({ connectionString });
   }
 
-  async append(event: RecommendationEvent): Promise<void> {
-    await this.pool.query(
+  async append(event: RecommendationEvent): Promise<boolean> {
+    const result = await this.pool.query(
       `
         INSERT INTO recommendation_events (
           id,
@@ -32,6 +32,8 @@ export class PostgresEventStore implements EventStore {
         JSON.stringify(event),
       ],
     );
+
+    return result.rowCount === 1;
   }
 
   async getAll(): Promise<RecommendationEvent[]> {

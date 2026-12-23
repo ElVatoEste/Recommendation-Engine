@@ -1,13 +1,14 @@
 import { formatCompactNumber, formatPercent } from "@/lib/format";
 import { Empty } from "@/components/ui";
 
-export type Series = "pop" | "assoc" | "collab" | "trend" | "neutral";
+export type Series = "pop" | "assoc" | "collab" | "trend" | "embed" | "neutral";
 
 const seriesColor: Record<Series, string> = {
   pop: "var(--color-s-pop)",
   assoc: "var(--color-s-assoc)",
   collab: "var(--color-s-collab)",
   trend: "var(--color-s-trend)",
+  embed: "var(--color-s-embed)",
   neutral: "var(--color-accent)",
 };
 

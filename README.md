@@ -95,7 +95,7 @@ bun run cli feedback
 bun run cli events --limit 20
 bun run cli customers                 # customer profiles
 bun run cli customer c-1              # profile + collaborative recs + similar
-bun run cli hybrid c-1                # blended popularity + association + collaborative + trend
+bun run cli hybrid c-1                # blended popularity + association + collaborative + trend + embedding
 bun run cli hybrid c-1 --w-collab 1 --w-pop 0 --w-assoc 0 --w-trend 0
 bun run cli trending                  # products with recent momentum
 bun run cli similar-products bread    # embedding neighbors (shared context)
@@ -136,11 +136,11 @@ Available routes:
 
 - `GET /health`
 - `GET /recommendations/popular?limit=5`
-- `GET /recommendations/hybrid?customer=c-1&limit=5` (optional `wPop`, `wAssoc`, `wCollab`, `wTrend` weights)
-- `GET /recommendations/trending?limit=5&windowDays=30`
-- `GET /evaluate?k=5` — leave-one-out benchmark across strategies
-- `GET /experiments` · `POST /experiments`
-- `GET /experiments/:id/report` — A/B conversion + best variant
+- `GET /recommendations/hybrid?customer=c-1&limit=5` (optional `wPop`, `wAssoc`, `wCollab`, `wTrend`, `wEmbed` weights; if any is set, the missing ones are 0)
+- `GET /recommendations/trending?limit=5&windowDays=30` (windows are capped at 365 days)
+- `GET /evaluate?k=5` — cross-validated leave-one-out benchmark of the served strategies
+- `GET /experiments` · `POST /experiments` (stored as an `ExperimentDefined` event, so it survives restarts)
+- `GET /experiments/:id/report` — A/B conversion + best variant (needs two variants with 30+ impressions)
 - `GET /experiments/:id/recommendations?customer=c-1&limit=5`
 - `GET /stats/products`
 - `GET /graph/co-purchases?productId=bread&limit=5`
@@ -157,12 +157,16 @@ Available routes:
 - `GET /graph/view` — interactive graph visualizer (open in a browser)
 - `POST /events`
 - `POST /events/purchase`
-- `POST /events/batch` — ingest an array of events
+- `POST /events/batch` — ingest an array of events; returns `accepted` and `duplicates`
 - `GET /events/stream` — Server-Sent Events stream of ingested events + live snapshot
 
 Association ranking is reweighted by recommendation feedback: `RecommendationAccepted`
 and `RecommendationIgnored` events raise or lower a target's `feedbackFactor`, which
-scales its `adjustedScore` and can reorder results.
+scales its `adjustedScore` and can reorder results. `adjustedScore` starts from a
+smoothed lift, `(observed + 2) / (expected + 2)` shared baskets, so a pair seen once
+cannot outrank a well-supported one; `lift` is still reported raw.
+
+Events are idempotent by `id`: a retry returns `200` and changes nothing.
 
 Example purchase ingestion:
 
@@ -185,9 +189,9 @@ Each strategy is an independent, explainable layer. The hybrid ranker blends the
 
 | Strategy | Signal | Explanation it produces |
 | --- | --- | --- |
-| Popular | purchase frequency + volume | "popular product #N" |
+| Popular | purchase frequency + volume, halved every 90 days | "popular product #N" |
 | Association | support / confidence / lift, reweighted by feedback | "customers who buy X also buy Y" |
-| Collaborative | Jaccard similarity between customers | "customers similar to you bought this" |
+| Collaborative | Jaccard similarity to the 20 closest customers | "customers similar to you bought this" |
 | Embeddings | cosine over co-purchase vectors | "appears in similar purchase contexts" |
 | Trend | recent vs previous window momentum | "up N% in the last 30 days" |
 | Hybrid | normalized, weighted blend of all of the above | "driven mainly by <component>" |

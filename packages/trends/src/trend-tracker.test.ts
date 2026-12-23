@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { PurchaseCreatedEvent } from "../../shared/src/index.ts";
-import { TrendTracker } from "./trend-tracker.ts";
+import { MAX_TREND_WINDOW_MS, TrendTracker } from "./trend-tracker.ts";
 
 function purchase(productId: string, occurredAt: string): PurchaseCreatedEvent {
   return {
@@ -46,6 +46,24 @@ describe("TrendTracker", () => {
 
     expect(trends[0]?.productId).toBe("hot");
     expect(hot!.trendScore).toBeGreaterThan(cold!.trendScore);
+  });
+
+  it("gives the same result when events arrive out of order", () => {
+    const shuffled = new TrendTracker();
+    for (const event of [...events].reverse()) shuffled.registerPurchase(event);
+
+    expect(shuffled.getTrends()).toEqual(tracker.getTrends());
+  });
+
+  it("clamps windows longer than the retained history", () => {
+    const old = new TrendTracker();
+    old.registerPurchase(purchase("old", "2020-01-01T00:00:00.000Z"));
+    old.registerPurchase(purchase("old", "2026-06-30T00:00:00.000Z"));
+
+    const [stat] = old.getTrends(10 * MAX_TREND_WINDOW_MS);
+    expect(stat?.recentCount).toBe(1);
+    expect(stat?.previousCount).toBe(0);
+    expect(stat?.reason).toContain("365 dias");
   });
 
   it("exposes non-negative trend scores for the hybrid signal", () => {

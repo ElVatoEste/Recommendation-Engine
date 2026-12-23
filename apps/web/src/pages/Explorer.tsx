@@ -421,6 +421,12 @@ export default function Explorer() {
                             caption: "Aceleración reciente del producto.",
                             tone: "amber",
                           },
+                          {
+                            label: "Afinidad",
+                            value: topHybrid.components.embedding,
+                            caption: "Encaje con los productos que ya compró.",
+                            tone: "sky",
+                          },
                         ]
                       : []
                   }

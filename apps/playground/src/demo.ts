@@ -76,14 +76,14 @@ const engine = new RecommendationEngine(new InMemoryEventStore());
 
 await engine.initialize();
 
-engine.defineExperiment({
+await engine.defineExperiment({
   id: "default",
   variants: [
     { id: "balanced", allocation: 1 },
     {
       id: "collab-heavy",
       allocation: 1,
-      weights: { popularity: 0.1, association: 0.2, collaborative: 0.6, trend: 0.1 },
+      weights: { popularity: 0.1, association: 0.2, collaborative: 0.6, trend: 0.1, embedding: 0 },
     },
   ],
 });
@@ -107,7 +107,7 @@ section("Similar products: bread (embeddings)", engine.getSimilarProducts("bread
 section("Embedding recommendations: c-8", engine.getEmbeddingRecommendations("c-8", 3));
 section("Trending products", engine.getTrends(3));
 section("Hybrid recommendations: c-8", engine.getHybridRecommendations("c-8", 3));
-section("Strategy benchmark (leave-one-out)", engine.evaluate(3));
+section("Strategy benchmark (leave-one-out)", await engine.evaluate(3));
 section("A/B experiment report: default", engine.getExperimentReport("default"));
 
 await engine.close();

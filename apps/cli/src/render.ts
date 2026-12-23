@@ -172,7 +172,7 @@ function bar(value: number): string {
 export function renderHybrid(items: HybridRecommendation[]): void {
   if (items.length === 0) return renderEmpty("no recommendations yet");
 
-  const t = table(["Product", "Score", "Pop", "Assoc", "Collab", "Trend", "Why"]);
+  const t = table(["Product", "Score", "Pop", "Assoc", "Collab", "Trend", "Embed", "Why"]);
   for (const item of items) {
     t.push([
       pc.bold(item.productId),
@@ -181,6 +181,7 @@ export function renderHybrid(items: HybridRecommendation[]): void {
       bar(item.components.association),
       bar(item.components.collaborative),
       bar(item.components.trend),
+      bar(item.components.embedding),
       pc.dim(item.reason),
     ]);
   }
@@ -229,7 +230,7 @@ export function renderExperimentReport(report: ExperimentReport): void {
   if (report.bestVariant) {
     console.log(pc.dim(`\n  Best-converting variant: ${pc.green(report.bestVariant)}`));
   } else {
-    console.log(pc.dim("\n  No outcomes recorded yet."));
+    console.log(pc.dim("\n  Not enough impressions per variant to pick a winner yet."));
   }
 }
 

@@ -74,8 +74,9 @@ describe("RecommendationEngine", () => {
 
     const popular = engine.getPopularProducts(2);
     expect(popular).toHaveLength(2);
-    expect(popular[0]?.productId).toBe("bread");
-    expect(popular[1]?.productId).toBe("milk");
+    // Three purchases each, but milk's last one is more recent.
+    expect(popular[0]?.productId).toBe("milk");
+    expect(popular[1]?.productId).toBe("bread");
 
     const graph = engine.getCoPurchases("bread", 5);
     expect(graph).toEqual([
@@ -128,7 +129,8 @@ describe("RecommendationEngine", () => {
     const before = engine.getAssociations("bread", 5);
     expect(before[0]?.targetProductId).toBe("butter");
     expect(before[0]?.feedbackFactor).toBe(1);
-    expect(before[0]?.adjustedScore).toBe(before[0]?.lift);
+    // Smoothed lift: (1 observed + 2) / (0.75 expected + 2).
+    expect(before[0]?.adjustedScore).toBe(1.0909);
 
     // Ignore the bread -> butter recommendation twice: factor drops below 1
     // and butter's adjusted score falls under milk's.
@@ -201,5 +203,82 @@ describe("RecommendationEngine", () => {
     expect(hybrid[0]?.score).toBeGreaterThan(0);
     expect(hybrid[0]?.score).toBeLessThanOrEqual(1);
     expect(hybrid[0]?.components).toHaveProperty("collaborative");
+  });
+
+  it("ignores an event that was already ingested", async () => {
+    const engine = new RecommendationEngine(new InMemoryEventStore());
+    let notified = 0;
+    engine.subscribe(() => {
+      notified += 1;
+    });
+
+    expect(await engine.ingestEvent(seedEvents[0])).toBe(true);
+    expect(await engine.ingestEvent(seedEvents[0])).toBe(false);
+
+    expect(engine.getSnapshot().totalEvents).toBe(1);
+    expect(engine.getProductStats("bread")?.purchaseCount).toBe(1);
+    expect(notified).toBe(1);
+  });
+
+  it("keeps experiments and their outcomes across a restart", async () => {
+    const outcome = (id: string, experimentId: string): RecommendationEvent => ({
+      id,
+      type: "RecommendationAccepted",
+      occurredAt: "2020-01-01T00:00:00.000Z",
+      recommendationProductId: "milk",
+      metadata: { experimentId, variantId: "a" },
+    });
+    const custom = { id: "custom", variants: [{ id: "a", allocation: 1 }] };
+    // The outcome precedes the definition, as it can after an ordered replay.
+    const store = new InMemoryEventStore([
+      outcome("o-1", "custom"),
+      outcome("o-2", "built-in"),
+    ]);
+    await new RecommendationEngine(store).defineExperiment(custom);
+
+    const restarted = new RecommendationEngine(store, [
+      { ...custom, id: "built-in" },
+    ]);
+    await restarted.initialize();
+
+    expect(restarted.getExperimentReport("custom")?.variants[0]?.acceptances).toBe(1);
+    expect(restarted.getExperimentReport("built-in")?.variants[0]?.acceptances).toBe(1);
+  });
+
+  it("rejects an invalid experiment before storing it", async () => {
+    const store = new InMemoryEventStore();
+    const engine = new RecommendationEngine(store);
+
+    expect(engine.defineExperiment({ id: "bad", variants: [] })).rejects.toThrow(
+      "at least one variant",
+    );
+    expect(await store.count()).toBe(0);
+  });
+
+  it("refreshes product similarity after a purchase", async () => {
+    const engine = new RecommendationEngine(new InMemoryEventStore());
+    await engine.ingestEvent(seedEvents[0]);
+    expect(engine.getSimilarProducts("milk")).toEqual([]);
+
+    // bread + butter makes butter share milk's context.
+    await engine.ingestEvent(seedEvents[2]);
+    expect(engine.getSimilarProducts("milk")[0]?.productId).toBe("butter");
+  });
+
+  it("benchmarks the served rankers without mutating the live engine", async () => {
+    const engine = new RecommendationEngine(new InMemoryEventStore(seedEvents));
+    await engine.initialize();
+    const before = engine.getSnapshot();
+
+    const report = await engine.evaluate(3);
+
+    expect(report.customersEvaluated).toBe(3);
+    expect(report.strategies.map((s) => s.strategy).sort()).toEqual([
+      "collaborative",
+      "embedding",
+      "hybrid",
+      "popular",
+    ]);
+    expect(engine.getSnapshot()).toEqual(before);
   });
 });

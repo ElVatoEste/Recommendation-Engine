@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { ExperimentRegistry } from "./experiment-registry.ts";
+import { ExperimentRegistry, MIN_IMPRESSIONS } from "./experiment-registry.ts";
 
 function newRegistry(): ExperimentRegistry {
   const registry = new ExperimentRegistry();
@@ -38,7 +38,7 @@ describe("ExperimentRegistry", () => {
     expect(counts.b).toBeGreaterThan(50);
   });
 
-  it("reports conversions and the best variant", () => {
+  it("reports conversions but no winner on thin evidence", () => {
     const registry = newRegistry();
 
     // a: 2/3 accepted; b: 0/2 accepted.
@@ -54,7 +54,21 @@ describe("ExperimentRegistry", () => {
     expect(a.impressions).toBe(3);
     expect(a.acceptances).toBe(2);
     expect(a.acceptanceRate).toBe(0.6667);
-    expect(report.bestVariant).toBe("a");
+    expect(report.bestVariant).toBeUndefined();
+  });
+
+  it("names a best variant once two have enough impressions", () => {
+    const registry = newRegistry();
+
+    for (let index = 0; index < MIN_IMPRESSIONS; index += 1) {
+      registry.recordOutcome("exp", "a", index % 2 === 0);
+    }
+    expect(registry.report("exp")?.bestVariant).toBeUndefined();
+
+    for (let index = 0; index < MIN_IMPRESSIONS; index += 1) {
+      registry.recordOutcome("exp", "b", index % 3 === 0);
+    }
+    expect(registry.report("exp")?.bestVariant).toBe("a");
   });
 
   it("returns undefined for unknown experiments", () => {

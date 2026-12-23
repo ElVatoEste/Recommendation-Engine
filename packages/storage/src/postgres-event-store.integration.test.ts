@@ -34,7 +34,7 @@ suite("PostgresEventStore (integration)", () => {
 
   it("appends and reads back an event", async () => {
     const before = await store.count();
-    await store.append(event);
+    expect(await store.append(event)).toBe(true);
 
     expect(await store.count()).toBe(before + 1);
 
@@ -45,7 +45,7 @@ suite("PostgresEventStore (integration)", () => {
 
   it("is idempotent on a conflicting id", async () => {
     const before = await store.count();
-    await store.append(event);
+    expect(await store.append(event)).toBe(false);
     expect(await store.count()).toBe(before);
   });
 });

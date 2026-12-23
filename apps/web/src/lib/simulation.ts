@@ -104,6 +104,11 @@ function reasonsForEvent(event: RecommendationEvent): string[] {
         `${event.productId} recibe valoración ${event.rating}/5.`,
         "La calidad percibida del producto pasa a ser una señal explicable.",
       ];
+    case "ExperimentDefined":
+      return [
+        `Se definió el experimento ${event.experiment.id}.`,
+        "Cada cliente queda asignado a una variante de pesos del ranking híbrido.",
+      ];
     default:
       return ["Evento procesado."];
   }

@@ -11,13 +11,15 @@ const COMPONENTS: Array<keyof HybridComponents> = [
   "association",
   "collaborative",
   "trend",
+  "embedding",
 ];
 
 export const DEFAULT_WEIGHTS: HybridWeights = {
-  popularity: 0.15,
-  association: 0.3,
-  collaborative: 0.35,
-  trend: 0.2,
+  popularity: 0.12,
+  association: 0.24,
+  collaborative: 0.28,
+  trend: 0.16,
+  embedding: 0.2,
 };
 
 const COMPONENT_LABELS: Record<keyof HybridComponents, string> = {
@@ -25,6 +27,7 @@ const COMPONENT_LABELS: Record<keyof HybridComponents, string> = {
   association: "asociacion de compra",
   collaborative: "clientes similares a ti",
   trend: "tendencia reciente",
+  embedding: "afinidad con tus productos",
 };
 
 /**
@@ -97,6 +100,7 @@ function normalizeWeights(weights: HybridWeights): HybridWeights {
     association: (weights.association ?? 0) / total,
     collaborative: (weights.collaborative ?? 0) / total,
     trend: (weights.trend ?? 0) / total,
+    embedding: (weights.embedding ?? 0) / total,
   };
 }
 

@@ -25,6 +25,7 @@ const eventLabels: Record<RecommendationEventType, string> = {
   WishlistAdded: "Añadido a wishlist",
   WishlistRemoved: "Quitado de wishlist",
   ProductRated: "Producto valorado",
+  ExperimentDefined: "Experimento definido",
 };
 
 export function formatNumber(value: number): string {
@@ -75,6 +76,8 @@ export function describeEvent(event: RecommendationEvent): string {
       return event.recommendationProductId;
     case "CartAbandoned":
       return `${event.items.length} item(s) abandonados`;
+    case "ExperimentDefined":
+      return `${event.experiment.variants.length} variante(s) en ${event.experiment.id}`;
   }
 }
 
@@ -94,6 +97,8 @@ export function extractEventProducts(event: RecommendationEvent): string[] {
       return [event.recommendationProductId, event.sourceProductId].filter(
         (value): value is string => Boolean(value),
       );
+    case "ExperimentDefined":
+      return [];
   }
 }
 

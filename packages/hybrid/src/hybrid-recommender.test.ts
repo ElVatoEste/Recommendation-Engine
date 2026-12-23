@@ -19,6 +19,7 @@ function signals() {
       ["a", 0.3],
     ]),
     trend: new Map<string, number>(),
+    embedding: new Map([["b", 0.5]]),
   };
 }
 
@@ -26,14 +27,17 @@ describe("HybridRecommender", () => {
   it("blends normalized signals with default weights", () => {
     const result = recommender.compose(signals());
 
-    // Default weights pop .15 / assoc .3 / collab .35 / trend .2
-    // c = .3*0.5(assoc) + .35*1(collab)  = 0.5
-    // b = .15*0.5(pop)  + .3*1(assoc)    = 0.375
-    // a = .15*1(pop)    + .35*0.5(collab)= 0.325
-    expect(result.map((r) => r.productId)).toEqual(["c", "b", "a"]);
-    expect(result[0]?.score).toBe(0.5);
-    expect(result[0]?.components.collaborative).toBe(1);
-    expect(result[0]?.reason).toContain("clientes similares");
+    // Default weights pop .12 / assoc .24 / collab .28 / trend .16 / emb .2
+    // b = .12*0.5(pop)   + .24*1(assoc) + .2*1(emb) = 0.5
+    // c = .24*0.5(assoc) + .28*1(collab)            = 0.4
+    // a = .12*1(pop)     + .28*0.5(collab)          = 0.26
+    expect(result.map((r) => [r.productId, r.score])).toEqual([
+      ["b", 0.5],
+      ["c", 0.4],
+      ["a", 0.26],
+    ]);
+    expect(result[0]?.components.embedding).toBe(1);
+    expect(result[1]?.reason).toContain("clientes similares");
   });
 
   it("respects custom weights", () => {
@@ -42,6 +46,7 @@ describe("HybridRecommender", () => {
       association: 0,
       collaborative: 0,
       trend: 0,
+      embedding: 0,
     });
 
     // Pure popularity: a (100) then b (50); c has no popularity signal.
