@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import { RecommendationEngine } from "../../../packages/engine/src/index.ts";
 import {
@@ -51,6 +52,26 @@ function sendJson(
 function sendHtml(response: ServerResponse, html: string): void {
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   response.end(html);
+}
+
+/** Reads an integer query parameter, rejecting anything below min. */
+function parseInteger(
+  params: URLSearchParams,
+  name: string,
+  fallback: number,
+  min = 1,
+): number {
+  const raw = params.get(name);
+  if (raw === null) {
+    return fallback;
+  }
+
+  const value = Number(raw);
+  if (raw.trim() === "" || !Number.isSafeInteger(value) || value < min) {
+    throw new Error(`Query parameter ${name} must be an integer >= ${min}.`);
+  }
+
+  return value;
 }
 
 /** Reads optional wPop/wAssoc/wCollab/wTrend/wEmbed weights; returns undefined when none set. */
@@ -157,7 +178,7 @@ async function main(): Promise<void> {
       }
 
       if (method === "GET" && url.pathname === "/recommendations/popular") {
-        const limit = Number(url.searchParams.get("limit") ?? "10");
+        const limit = parseInteger(url.searchParams, "limit", 10);
         sendJson(response, 200, {
           generatedAt: new Date().toISOString(),
           recommendations: engine.getPopularProducts(limit),
@@ -166,7 +187,7 @@ async function main(): Promise<void> {
       }
 
       if (method === "GET" && url.pathname === "/recommendations/hybrid") {
-        const limit = Number(url.searchParams.get("limit") ?? "10");
+        const limit = parseInteger(url.searchParams, "limit", 10);
         const customer = url.searchParams.get("customer") ?? undefined;
         const weights = parseWeights(url.searchParams);
 
@@ -182,11 +203,9 @@ async function main(): Promise<void> {
       }
 
       if (method === "GET" && url.pathname === "/recommendations/trending") {
-        const limit = Number(url.searchParams.get("limit") ?? "10");
-        const windowParam = url.searchParams.get("windowDays");
-        const windowMs = windowParam
-          ? Number(windowParam) * 24 * 60 * 60 * 1000
-          : undefined;
+        const limit = parseInteger(url.searchParams, "limit", 10);
+        const windowDays = parseInteger(url.searchParams, "windowDays", 30);
+        const windowMs = windowDays * 24 * 60 * 60 * 1000;
 
         sendJson(response, 200, {
           generatedAt: new Date().toISOString(),
@@ -224,7 +243,7 @@ async function main(): Promise<void> {
 
         if (resource === "recommendations" && segments.length === 3) {
           const customer = url.searchParams.get("customer") ?? "";
-          const limit = Number(url.searchParams.get("limit") ?? "10");
+          const limit = parseInteger(url.searchParams, "limit", 10);
           if (!customer) {
             throw new Error("Query parameter customer is required.");
           }
@@ -243,7 +262,7 @@ async function main(): Promise<void> {
       }
 
       if (method === "GET" && url.pathname === "/evaluate") {
-        const k = Number(url.searchParams.get("k") ?? "5");
+        const k = parseInteger(url.searchParams, "k", 5);
         sendJson(response, 200, await engine.evaluate(k));
         return;
       }
@@ -257,7 +276,7 @@ async function main(): Promise<void> {
 
       if (method === "GET" && url.pathname === "/graph/co-purchases") {
         const productId = url.searchParams.get("productId") ?? "";
-        const limit = Number(url.searchParams.get("limit") ?? "10");
+        const limit = parseInteger(url.searchParams, "limit", 10);
 
         if (!productId) {
           throw new Error("Query parameter productId is required.");
@@ -280,7 +299,7 @@ async function main(): Promise<void> {
       if (method === "GET" && url.pathname.startsWith("/products/")) {
         const segments = url.pathname.split("/").filter(Boolean);
         const productId = decodeURIComponent(segments[1] ?? "");
-        const limit = Number(url.searchParams.get("limit") ?? "10");
+        const limit = parseInteger(url.searchParams, "limit", 10);
 
         if (productId && segments[2] === "similar" && segments.length === 3) {
           sendJson(response, 200, {
@@ -310,7 +329,7 @@ async function main(): Promise<void> {
         const segments = url.pathname.split("/").filter(Boolean);
         const customerId = decodeURIComponent(segments[1] ?? "");
         const resource = segments[2];
-        const limit = Number(url.searchParams.get("limit") ?? "10");
+        const limit = parseInteger(url.searchParams, "limit", 10);
 
         if (!customerId) {
           throw new Error("Customer id is required.");
@@ -387,10 +406,18 @@ async function main(): Promise<void> {
           throw new Error("Body must be an array or { events: [...] }.");
         }
 
+        // Validate everything first so a bad event cannot leave a partial batch.
+        const events = rawEvents.map((raw, index) => {
+          try {
+            return validateRecommendationEvent(withEventDefaults(raw));
+          } catch (error) {
+            throw new Error(`events[${index}]: ${(error as Error).message}`);
+          }
+        });
+
         let accepted = 0;
         let duplicates = 0;
-        for (const raw of rawEvents) {
-          const event = validateRecommendationEvent(withEventDefaults(raw));
+        for (const event of events) {
           if (await engine.ingestEvent(event)) accepted += 1;
           else duplicates += 1;
         }
@@ -404,7 +431,7 @@ async function main(): Promise<void> {
       }
 
       if (method === "GET" && url.pathname === "/events") {
-        const limit = Number(url.searchParams.get("limit") ?? "50");
+        const limit = parseInteger(url.searchParams, "limit", 50, 0);
         const all = await eventStore.getAll();
         const events = limit > 0 ? all.slice(-limit) : all;
 
@@ -418,7 +445,7 @@ async function main(): Promise<void> {
 
       if (method === "GET" && url.pathname === "/associations") {
         const productId = url.searchParams.get("productId") ?? "";
-        const limit = Number(url.searchParams.get("limit") ?? "10");
+        const limit = parseInteger(url.searchParams, "limit", 10);
 
         if (!productId) {
           throw new Error("Query parameter productId is required.");
@@ -493,8 +520,10 @@ async function main(): Promise<void> {
   });
 
   server.listen(port, () => {
+    // With PORT=0 the system picks a free port.
+    const { port: actualPort } = server.address() as AddressInfo;
     console.log(
-      `Recommendation API listening on http://localhost:${port} using ${storageMode} storage`,
+      `Recommendation API listening on http://localhost:${actualPort} using ${storageMode} storage`,
     );
   });
 

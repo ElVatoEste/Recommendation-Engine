@@ -8,7 +8,13 @@ export function createEventStoreFromEnvironment(
   const connectionString = environment.DATABASE_URL?.trim();
 
   if (connectionString) {
-    return new PostgresEventStore(connectionString);
+    const poolMax = Number(environment.DATABASE_POOL_MAX?.trim() || 10);
+
+    if (!Number.isInteger(poolMax) || poolMax < 1) {
+      throw new Error("DATABASE_POOL_MAX must be a positive integer.");
+    }
+
+    return new PostgresEventStore(connectionString, poolMax);
   }
 
   return new InMemoryEventStore();

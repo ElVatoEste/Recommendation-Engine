@@ -5,8 +5,8 @@ import type { EventStore, RecommendationEvent } from "../../shared/src/index.ts"
 export class PostgresEventStore implements EventStore {
   private readonly pool: Pool;
 
-  constructor(connectionString: string) {
-    this.pool = new Pool({ connectionString });
+  constructor(connectionString: string, max = 10) {
+    this.pool = new Pool({ connectionString, max });
   }
 
   async append(event: RecommendationEvent): Promise<boolean> {

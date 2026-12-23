@@ -40,6 +40,30 @@ function normalizeMetadata(value: unknown): Record<string, string> | undefined {
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
+const MAX_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Recency is measured against the latest event seen, so a single far-future
+ * date would make every real purchase look ancient.
+ */
+function validateOccurredAt(value: unknown): string {
+  if (!isNonEmptyString(value)) {
+    throw new Error("Event.occurredAt is required.");
+  }
+
+  const time = Date.parse(value);
+
+  if (Number.isNaN(time)) {
+    throw new Error("Event.occurredAt must be a valid date.");
+  }
+
+  if (time > Date.now() + MAX_CLOCK_SKEW_MS) {
+    throw new Error("Event.occurredAt cannot be more than 24 hours ahead.");
+  }
+
+  return new Date(time).toISOString();
+}
+
 function validateEventBase(value: unknown): RecommendationEventBase {
   if (typeof value !== "object" || value === null) {
     throw new Error("Request body must be an object.");
@@ -55,10 +79,6 @@ function validateEventBase(value: unknown): RecommendationEventBase {
     throw new Error("Event.type is required.");
   }
 
-  if (!isNonEmptyString(candidate.occurredAt)) {
-    throw new Error("Event.occurredAt is required.");
-  }
-
   if (
     candidate.customerId !== undefined &&
     !isNonEmptyString(candidate.customerId)
@@ -69,7 +89,7 @@ function validateEventBase(value: unknown): RecommendationEventBase {
   return {
     id: candidate.id,
     type: candidate.type as RecommendationEvent["type"],
-    occurredAt: candidate.occurredAt,
+    occurredAt: validateOccurredAt(candidate.occurredAt),
     customerId: candidate.customerId,
     metadata: normalizeMetadata(candidate.metadata),
   };

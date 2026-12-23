@@ -31,6 +31,7 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@postgres:5432/${POSTGRES_DB:-recommendation_engine}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
 
