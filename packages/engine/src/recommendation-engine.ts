@@ -36,7 +36,7 @@ import {
   type RecommendationEvent,
   type PurchaseCreatedEvent,
   type TrendStat,
-  validateExperimentConfig,
+  validateRecommendationEvent,
 } from "../../shared/src/index.ts";
 import { ProductStatisticsTracker } from "../../statistics/src/index.ts";
 import { TrendTracker } from "../../trends/src/index.ts";
@@ -104,8 +104,12 @@ export class RecommendationEngine {
     await this.eventStore.close();
   }
 
-  /** Resolves to false, changing nothing, when the event was already ingested. */
-  async ingestEvent(event: RecommendationEvent): Promise<boolean> {
+  /**
+   * Rejects an invalid event before storing it. Resolves to false, changing
+   * nothing, when the event was already ingested.
+   */
+  async ingestEvent(input: RecommendationEvent): Promise<boolean> {
+    const event = validateRecommendationEvent(input);
     await this.initialize();
     if (!(await this.eventStore.append(event))) {
       return false;
@@ -166,7 +170,7 @@ export class RecommendationEngine {
       id: randomUUID(),
       type: "ExperimentDefined",
       occurredAt: new Date().toISOString(),
-      experiment: validateExperimentConfig(config),
+      experiment: config,
     });
   }
 
