@@ -6,7 +6,7 @@ export interface ScoreBarItem {
   label: string;
   value: number;
   caption: string;
-  tone?: "cyan" | "emerald" | "violet" | "amber";
+  tone?: "cyan" | "emerald" | "violet" | "amber" | "sky";
 }
 
 interface ScoreBarsProps {
@@ -19,6 +19,7 @@ const toneColor: Record<NonNullable<ScoreBarItem["tone"]>, string> = {
   emerald: "var(--color-s-collab)",
   violet: "var(--color-s-assoc)",
   amber: "var(--color-s-pop)",
+  sky: "var(--color-s-embed)",
 };
 
 export function ScoreBars({ items, mode = "score" }: ScoreBarsProps) {

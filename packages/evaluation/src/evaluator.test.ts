@@ -1,61 +1,86 @@
 import { describe, expect, it } from "bun:test";
 
-import type { CoPurchaseGraph } from "../../shared/src/index.ts";
+import type { RecommendationEvent } from "../../shared/src/index.ts";
 import { Evaluator } from "./evaluator.ts";
 
+function purchase(customerId: string, productIds: string[]): RecommendationEvent {
+  return {
+    id: `evt-${customerId}`,
+    type: "PurchaseCreated",
+    orderId: `ord-${customerId}`,
+    customerId,
+    occurredAt: "2026-07-04T10:00:00.000Z",
+    items: productIds.map((productId) => ({ productId, quantity: 1 })),
+  };
+}
+
 describe("Evaluator", () => {
-  it("scores strategies with leave-one-out hit-rate", () => {
-    // Two customers with identical baskets: holding one product out of either
-    // should be recoverable from the twin via collaborative/embedding signals.
-    const customerSets = [
-      { customerId: "a", products: new Set(["bread", "milk", "eggs"]) },
-      { customerId: "b", products: new Set(["bread", "milk", "eggs"]) },
-      { customerId: "c", products: new Set(["coffee", "sugar"]) },
-    ];
-
-    const graph: CoPurchaseGraph = {
-      nodes: [],
-      edges: [
-        { source: "bread", target: "milk", weight: 2 },
-        { source: "bread", target: "eggs", weight: 2 },
-        { source: "milk", target: "eggs", weight: 2 },
-        { source: "coffee", target: "sugar", weight: 1 },
+  it("scores each strategy on the hidden products", async () => {
+    // eggs is the least bought product shared by a and b, so it is hidden.
+    const report = await new Evaluator().evaluate({
+      events: [
+        purchase("a", ["bread", "milk", "eggs"]),
+        purchase("b", ["bread", "milk", "eggs"]),
+        purchase("c", ["bread", "milk"]),
+        purchase("d", ["coffee", "sugar"]),
       ],
-    };
-
-    const report = new Evaluator().evaluate({
-      customerSets,
-      popularityOrder: ["bread", "milk", "eggs", "coffee", "sugar"],
-      graph,
-      k: 3,
+      k: 2,
+      train: () => ({
+        second: (customerId) => (customerId === "c" ? [] : ["ham", "eggs"]),
+        never: () => ["ham"],
+      }),
     });
 
-    expect(report.k).toBe(3);
-    // a and b qualify (>=2 products); c's held-out has no twin support.
+    // d is skipped: nobody else bought coffee or sugar.
     expect(report.customersEvaluated).toBe(3);
-    expect(report.strategies).toHaveLength(4);
-
-    const collaborative = report.strategies.find(
-      (s) => s.strategy === "collaborative",
-    );
-    // a/b are twins, so collaborative recovers the held-out product for both.
-    expect(collaborative!.hitRate).toBeGreaterThanOrEqual(0.6);
-
-    for (const strategy of report.strategies) {
-      expect(strategy.hitRate).toBeGreaterThanOrEqual(0);
-      expect(strategy.hitRate).toBeLessThanOrEqual(1);
-    }
+    expect(report.strategies).toEqual([
+      { strategy: "second", hitRate: 0.6667, mrr: 0.3333, precision: 0.3333 },
+      { strategy: "never", hitRate: 0, mrr: 0, precision: 0 },
+    ]);
   });
 
-  it("evaluates nobody when customers have fewer than two products", () => {
-    const report = new Evaluator().evaluate({
-      customerSets: [{ customerId: "a", products: new Set(["bread"]) }],
-      popularityOrder: ["bread"],
-      graph: { nodes: [], edges: [] },
-      k: 5,
+  it("never trains on the purchase or feedback it hides", async () => {
+    const events: RecommendationEvent[] = [
+      purchase("a", ["bread", "eggs"]),
+      purchase("b", ["bread", "eggs"]),
+      purchase("c", ["bread"]),
+      {
+        id: "fb-a",
+        type: "RecommendationAccepted",
+        customerId: "a",
+        occurredAt: "2026-07-04T10:00:00.000Z",
+        recommendationProductId: "eggs",
+      },
+    ];
+    const trainings: RecommendationEvent[][] = [];
+
+    await new Evaluator().evaluate({
+      events,
+      k: 1,
+      train: (training) => {
+        trainings.push(training);
+        return {};
+      },
     });
 
-    expect(report.customersEvaluated).toBe(0);
-    expect(report.strategies.every((s) => s.hitRate === 0)).toBe(true);
+    // One fold per customer here: a's fold loses a's eggs, b's fold b's.
+    expect(trainings).toHaveLength(2);
+    expect(trainings[0]).toEqual([
+      { ...events[0], items: [{ productId: "bread", quantity: 1 }] } as RecommendationEvent,
+      events[1],
+      events[2],
+    ]);
+    expect(trainings[1]).toContainEqual(events[0]);
+    expect(trainings[1]).toContainEqual(events[3]);
+  });
+
+  it("evaluates nobody when customers have fewer than two products", async () => {
+    const report = await new Evaluator().evaluate({
+      events: [purchase("a", ["bread"]), purchase("b", ["bread"])],
+      k: 5,
+      train: () => ({ any: () => ["bread"] }),
+    });
+
+    expect(report).toEqual({ k: 5, customersEvaluated: 0, strategies: [] });
   });
 });

@@ -5,6 +5,7 @@ import { RecommendationEngine } from "../../../packages/engine/src/index.ts";
 import {
   type HybridWeights,
   type RecommendationEvent,
+  validateExperimentConfig,
   validatePurchaseCreatedEvent,
   validateRecommendationEvent,
 } from "../../../packages/shared/src/index.ts";
@@ -12,7 +13,27 @@ import { createEventStoreFromEnvironment } from "../../../packages/storage/src/i
 import { GRAPH_VIEW_HTML } from "./graph-view.ts";
 
 const eventStore = createEventStoreFromEnvironment();
-const engine = new RecommendationEngine(eventStore);
+// A default A/B experiment so the endpoints are demoable out of the box:
+// a balanced hybrid vs a collaborative-heavy blend.
+const engine = new RecommendationEngine(eventStore, [
+  {
+    id: "default",
+    variants: [
+      { id: "balanced", allocation: 1 },
+      {
+        id: "collab-heavy",
+        allocation: 1,
+        weights: {
+          popularity: 0.1,
+          association: 0.2,
+          collaborative: 0.6,
+          trend: 0.1,
+          embedding: 0,
+        },
+      },
+    ],
+  },
+]);
 const port = Number(process.env.PORT ?? 3000);
 const storageMode = process.env.DATABASE_URL ? "postgres" : "memory";
 
@@ -32,7 +53,7 @@ function sendHtml(response: ServerResponse, html: string): void {
   response.end(html);
 }
 
-/** Reads optional wPop/wAssoc/wCollab weights; returns undefined when none set. */
+/** Reads optional wPop/wAssoc/wCollab/wTrend/wEmbed weights; returns undefined when none set. */
 function parseWeights(
   params: URLSearchParams,
 ): HybridWeights | undefined {
@@ -41,13 +62,20 @@ function parseWeights(
     ["wAssoc", "association"],
     ["wCollab", "collaborative"],
     ["wTrend", "trend"],
+    ["wEmbed", "embedding"],
   ] as const;
 
   if (!keys.some(([query]) => params.has(query))) {
     return undefined;
   }
 
-  const weights = { popularity: 0, association: 0, collaborative: 0, trend: 0 };
+  const weights = {
+    popularity: 0,
+    association: 0,
+    collaborative: 0,
+    trend: 0,
+    embedding: 0,
+  };
   for (const [query, key] of keys) {
     const value = Number(params.get(query) ?? "0");
     weights[key] = Number.isFinite(value) && value >= 0 ? value : 0;
@@ -88,10 +116,12 @@ async function ingestAndRespond(
   response: ServerResponse,
   event: RecommendationEvent,
 ): Promise<void> {
-  await engine.ingestEvent(event);
+  const isNew = await engine.ingestEvent(event);
 
-  sendJson(response, 201, {
-    message: `${event.type} processed.`,
+  sendJson(response, isNew ? 201 : 200, {
+    message: isNew
+      ? `${event.type} processed.`
+      : `Event ${event.id} was already processed; ignored.`,
     event,
     snapshot: engine.getSnapshot(),
   });
@@ -99,25 +129,6 @@ async function ingestAndRespond(
 
 async function main(): Promise<void> {
   await engine.initialize();
-
-  // A default A/B experiment so the endpoints are demoable out of the box:
-  // a balanced hybrid vs a collaborative-heavy blend.
-  engine.defineExperiment({
-    id: "default",
-    variants: [
-      { id: "balanced", allocation: 1 },
-      {
-        id: "collab-heavy",
-        allocation: 1,
-        weights: {
-          popularity: 0.1,
-          association: 0.2,
-          collaborative: 0.6,
-          trend: 0.1,
-        },
-      },
-    ],
-  });
 
   const server = createServer(async (request, response) => {
     const method = request.method ?? "GET";
@@ -190,12 +201,9 @@ async function main(): Promise<void> {
       }
 
       if (method === "POST" && url.pathname === "/experiments") {
-        const body = await readJsonBody(request);
-        if (typeof body !== "object" || body === null || !("id" in body)) {
-          throw new Error("Body must be an experiment config { id, variants }.");
-        }
-        engine.defineExperiment(body as never);
-        sendJson(response, 201, { defined: (body as { id: string }).id });
+        const config = validateExperimentConfig(await readJsonBody(request));
+        await engine.defineExperiment(config);
+        sendJson(response, 201, { defined: config.id });
         return;
       }
 
@@ -236,7 +244,7 @@ async function main(): Promise<void> {
 
       if (method === "GET" && url.pathname === "/evaluate") {
         const k = Number(url.searchParams.get("k") ?? "5");
-        sendJson(response, 200, engine.evaluate(k));
+        sendJson(response, 200, await engine.evaluate(k));
         return;
       }
 
@@ -380,14 +388,16 @@ async function main(): Promise<void> {
         }
 
         let accepted = 0;
+        let duplicates = 0;
         for (const raw of rawEvents) {
           const event = validateRecommendationEvent(withEventDefaults(raw));
-          await engine.ingestEvent(event);
-          accepted += 1;
+          if (await engine.ingestEvent(event)) accepted += 1;
+          else duplicates += 1;
         }
 
         sendJson(response, 201, {
           accepted,
+          duplicates,
           snapshot: engine.getSnapshot(),
         });
         return;

@@ -118,24 +118,27 @@ program
 
 program
   .command("hybrid [customer]")
-  .description("blended popularity + association + collaborative ranking")
+  .description("blended popularity + association + collaborative + trend + embedding ranking")
   .option("-l, --limit <n>", "number of recommendations", "10")
   .option("--w-pop <n>", "popularity weight")
   .option("--w-assoc <n>", "association weight")
   .option("--w-collab <n>", "collaborative weight")
   .option("--w-trend <n>", "trend weight")
+  .option("--w-embed <n>", "embedding weight")
   .action(async (customer, options) => {
     const anyWeight =
       options.wPop !== undefined ||
       options.wAssoc !== undefined ||
       options.wCollab !== undefined ||
-      options.wTrend !== undefined;
+      options.wTrend !== undefined ||
+      options.wEmbed !== undefined;
     const weights = anyWeight
       ? {
           popularity: Number(options.wPop ?? 0),
           association: Number(options.wAssoc ?? 0),
           collaborative: Number(options.wCollab ?? 0),
           trend: Number(options.wTrend ?? 0),
+          embedding: Number(options.wEmbed ?? 0),
         }
       : undefined;
 

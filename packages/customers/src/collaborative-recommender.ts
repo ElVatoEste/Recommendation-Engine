@@ -5,17 +5,20 @@ import type {
 } from "../../shared/src/index.ts";
 import type { CustomerProductSet } from "./customer-profile-tracker.ts";
 
+/** Only the closest customers vote, so mass-market baskets do not dominate. */
+const MAX_NEIGHBORS = 20;
+
 interface Neighbor {
   customerId: string;
   score: number;
-  products: Set<string>;
+  products: ReadonlySet<string>;
 }
 
 /**
  * User-based collaborative filtering over product sets.
  *
  * Neighbors are ranked by Jaccard similarity of purchased products; a product
- * is recommended when similar customers bought it and the target has not. Each
+ * is recommended when the closest customers bought it and the target has not. Each
  * candidate's score is the sum of the similarities of the neighbors who bought
  * it, so agreement among close neighbors ranks higher than a single weak match.
  */
@@ -48,7 +51,7 @@ export class CollaborativeRecommender {
       return [];
     }
 
-    const neighbors = this.neighbors(targetId, entries);
+    const neighbors = this.neighbors(targetId, entries).slice(0, MAX_NEIGHBORS);
     const scores = new Map<string, { score: number; supporters: number }>();
 
     for (const neighbor of neighbors) {
@@ -115,14 +118,17 @@ export class CollaborativeRecommender {
   private targetProducts(
     targetId: string,
     entries: CustomerProductSet[],
-  ): Set<string> {
+  ): ReadonlySet<string> {
     return (
       entries.find((entry) => entry.customerId === targetId)?.products ??
       new Set<string>()
     );
   }
 
-  private sharedCount(target: Set<string>, other: Set<string>): number {
+  private sharedCount(
+    target: ReadonlySet<string>,
+    other: ReadonlySet<string>,
+  ): number {
     let count = 0;
     for (const productId of target) {
       if (other.has(productId)) count += 1;

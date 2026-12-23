@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   CollaborativeRecommender,
   CustomerProfileTracker,
@@ -34,6 +36,7 @@ import {
   type RecommendationEvent,
   type PurchaseCreatedEvent,
   type TrendStat,
+  validateExperimentConfig,
 } from "../../shared/src/index.ts";
 import { ProductStatisticsTracker } from "../../statistics/src/index.ts";
 import { TrendTracker } from "../../trends/src/index.ts";
@@ -53,8 +56,25 @@ export class RecommendationEngine {
   private readonly listeners = new Set<(event: RecommendationEvent) => void>();
   private totalEvents = 0;
   private initialization?: Promise<void>;
+  /** Catalog-wide results, rebuilt lazily; any purchase invalidates them. */
+  private derived: {
+    embeddingIndex?: ProductEmbeddingIndex;
+    popular?: PopularRecommendation[];
+    trendScores?: Map<string, number>;
+  } = {};
 
-  constructor(private readonly eventStore: EventStore) {}
+  /**
+   * Default experiments live in code, not in the event log; a stored definition
+   * with the same id overrides them on replay.
+   */
+  constructor(
+    private readonly eventStore: EventStore,
+    defaultExperiments: ExperimentConfig[] = [],
+  ) {
+    for (const experiment of defaultExperiments) {
+      this.experiments.define(experiment);
+    }
+  }
 
   /** Subscribe to ingested events (streaming). Returns an unsubscribe function. */
   subscribe(listener: (event: RecommendationEvent) => void): () => void {
@@ -84,23 +104,33 @@ export class RecommendationEngine {
     await this.eventStore.close();
   }
 
-  async ingestEvent(event: RecommendationEvent): Promise<void> {
+  /** Resolves to false, changing nothing, when the event was already ingested. */
+  async ingestEvent(event: RecommendationEvent): Promise<boolean> {
     await this.initialize();
-    await this.eventStore.append(event);
+    if (!(await this.eventStore.append(event))) {
+      return false;
+    }
+
     this.applyEvent(event);
     this.totalEvents += 1;
 
     for (const listener of this.listeners) {
       listener(event);
     }
+
+    return true;
   }
 
-  async ingestPurchase(event: PurchaseCreatedEvent): Promise<void> {
-    await this.ingestEvent(event);
+  async ingestPurchase(event: PurchaseCreatedEvent): Promise<boolean> {
+    return this.ingestEvent(event);
   }
 
   getPopularProducts(limit = 10): PopularRecommendation[] {
-    return this.ranker.rank(this.statistics.getAllProductStats(), limit);
+    this.derived.popular ??= this.ranker.rank(
+      this.statistics.getAllProductStats(),
+      Infinity,
+    );
+    return this.derived.popular.slice(0, limit);
   }
 
   getCoPurchases(productId: string, limit = 10): CoPurchaseEdge[] {
@@ -114,7 +144,7 @@ export class RecommendationEngine {
     return this.associationRanker.rank(
       productId,
       this.getCoPurchases(productId, limit * 3),
-      this.statistics.getAllProductStats(),
+      (id) => this.statistics.getPurchaseCount(id),
       this.statistics.getTotalPurchases(),
       limit,
       (targetProductId, sourceProductId) =>
@@ -130,8 +160,14 @@ export class RecommendationEngine {
     return this.trends.getTrends(windowMs).slice(0, limit);
   }
 
-  defineExperiment(config: ExperimentConfig): void {
-    this.experiments.define(config);
+  /** Stored as an event, so the experiment survives a restart. */
+  async defineExperiment(config: ExperimentConfig): Promise<void> {
+    await this.ingestEvent({
+      id: randomUUID(),
+      type: "ExperimentDefined",
+      occurredAt: new Date().toISOString(),
+      experiment: validateExperimentConfig(config),
+    });
   }
 
   listExperiments(): ExperimentConfig[] {
@@ -184,7 +220,7 @@ export class RecommendationEngine {
   ): CustomerRecommendation[] {
     return this.collaborative.recommend(
       customerId,
-      this.customers.getProductSets(),
+      this.customers.getRelatedProductSets(customerId),
       limit,
     );
   }
@@ -192,13 +228,14 @@ export class RecommendationEngine {
   getSimilarCustomers(customerId: string, limit = 10): CustomerSimilarity[] {
     return this.collaborative.getSimilarCustomers(
       customerId,
-      this.customers.getProductSets(),
+      this.customers.getRelatedProductSets(customerId),
       limit,
     );
   }
 
   /**
-   * Hybrid ranking: blends popularity, association, and collaborative signals.
+   * Hybrid ranking: blends popularity, association, collaborative, trend, and
+   * embedding signals.
    * When a customer is given, their already-purchased products are excluded and
    * the association signal is aggregated over what they own; without a customer
    * it degrades gracefully to popularity (cold start).
@@ -208,18 +245,12 @@ export class RecommendationEngine {
     limit = 10,
     weights?: HybridWeights,
   ): HybridRecommendation[] {
-    const owned = new Set(
-      customerId
-        ? (this.customers.getProfile(customerId)?.products ?? []).map(
-            (product) => product.productId,
-          )
-        : [],
-    );
-
-    const stats = this.statistics.getAllProductStats();
+    const owned = customerId
+      ? this.customers.getProductSet(customerId)
+      : new Set<string>();
 
     const popularity = new Map<string, number>();
-    for (const recommendation of this.ranker.rank(stats, stats.length)) {
+    for (const recommendation of this.getPopularProducts(Infinity)) {
       if (!owned.has(recommendation.productId)) {
         popularity.set(recommendation.productId, recommendation.score);
       }
@@ -246,49 +277,70 @@ export class RecommendationEngine {
     }
 
     const trend = new Map<string, number>();
-    for (const [productId, score] of this.trends.getTrendScores()) {
+    this.derived.trendScores ??= this.trends.getTrendScores();
+    for (const [productId, score] of this.derived.trendScores) {
       if (!owned.has(productId)) {
         trend.set(productId, score);
       }
     }
 
+    const embedding = this.getEmbeddingIndex().scoreMap([...owned]);
+
     return this.hybrid.compose(
-      { popularity, association, collaborative, trend },
+      { popularity, association, collaborative, trend, embedding },
       limit,
       weights,
     );
   }
 
   getSimilarProducts(productId: string, limit = 10): ProductSimilarity[] {
-    return new ProductEmbeddingIndex(this.getGraph()).similar(productId, limit);
+    return this.getEmbeddingIndex().similar(productId, limit);
   }
 
   getEmbeddingRecommendations(
     customerId: string,
     limit = 10,
   ): EmbeddingRecommendation[] {
-    const owned = (this.customers.getProfile(customerId)?.products ?? []).map(
-      (product) => product.productId,
-    );
-
-    return new ProductEmbeddingIndex(this.getGraph()).recommendForProducts(
-      owned,
+    return this.getEmbeddingIndex().recommendForProducts(
+      [...this.customers.getProductSet(customerId)],
       limit,
     );
   }
 
-  /** Offline leave-one-out benchmark across the ranking strategies. */
-  evaluate(k = 5): EvaluationReport {
-    const stats = this.statistics.getAllProductStats();
-    const popularityOrder = this.ranker
-      .rank(stats, stats.length)
-      .map((recommendation) => recommendation.productId);
+  private getEmbeddingIndex(): ProductEmbeddingIndex {
+    this.derived.embeddingIndex ??= new ProductEmbeddingIndex(this.getGraph());
+    return this.derived.embeddingIndex;
+  }
 
+  /**
+   * Offline leave-one-out benchmark. It ranks with the same methods that serve
+   * recommendations, on throwaway engines trained without the hidden purchases.
+   */
+  async evaluate(k = 5): Promise<EvaluationReport> {
     return this.evaluator.evaluate({
-      customerSets: this.customers.getProductSets(),
-      popularityOrder,
-      graph: this.getGraph(),
+      events: await this.eventStore.getAll(),
       k,
+      train: (events) => {
+        const model = new RecommendationEngine(this.eventStore);
+        for (const event of events) {
+          model.applyEvent(event);
+        }
+
+        const popular = toIds(model.getPopularProducts(Infinity));
+
+        return {
+          popular: (customerId, limit) => {
+            const owned = model.customers.getProductSet(customerId);
+            return popular.filter((id) => !owned.has(id)).slice(0, limit);
+          },
+          collaborative: (customerId, limit) =>
+            toIds(model.getCustomerRecommendations(customerId, limit)),
+          embedding: (customerId, limit) =>
+            toIds(model.getEmbeddingRecommendations(customerId, limit)),
+          hybrid: (customerId, limit) =>
+            toIds(model.getHybridRecommendations(customerId, limit)),
+        };
+      },
     });
   }
 
@@ -325,6 +377,10 @@ export class RecommendationEngine {
         this.coPurchaseGraph.registerPurchase(event);
         this.customers.registerPurchase(event);
         this.trends.registerPurchase(event);
+        this.derived = {};
+        return;
+      case "ExperimentDefined":
+        this.experiments.define(event.experiment);
         return;
       case "RecommendationAccepted":
         this.feedback.registerAccepted(event);
@@ -350,4 +406,8 @@ export class RecommendationEngine {
       this.experiments.recordOutcome(experimentId, variantId, accepted);
     }
   }
+}
+
+function toIds(recommendations: Array<{ productId: string }>): string[] {
+  return recommendations.map((recommendation) => recommendation.productId);
 }

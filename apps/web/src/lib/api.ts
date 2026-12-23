@@ -72,6 +72,7 @@ export interface HybridWeights {
   association: number;
   collaborative: number;
   trend: number;
+  embedding: number;
 }
 
 export interface IngestResult {
@@ -198,6 +199,7 @@ export const observatoryApi = {
       params.set("wAssoc", String(weights.association));
       params.set("wCollab", String(weights.collaborative));
       params.set("wTrend", String(weights.trend));
+      params.set("wEmbed", String(weights.embedding));
     }
     const body = await request<{ recommendations: HybridRecommendation[] }>(
       `/recommendations/hybrid?${params.toString()}`,

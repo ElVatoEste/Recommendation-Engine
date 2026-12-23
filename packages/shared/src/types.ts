@@ -7,7 +7,8 @@ export type RecommendationEventType =
   | "CartAbandoned"
   | "WishlistAdded"
   | "WishlistRemoved"
-  | "ProductRated";
+  | "ProductRated"
+  | "ExperimentDefined";
 
 export interface EventMetadata {
   source?: string;
@@ -78,6 +79,11 @@ export interface CartAbandonedEvent extends RecommendationEventBase {
   items: PurchaseItem[];
 }
 
+export interface ExperimentDefinedEvent extends RecommendationEventBase {
+  type: "ExperimentDefined";
+  experiment: ExperimentConfig;
+}
+
 export type RecommendationEvent =
   | PurchaseCreatedEvent
   | ProductViewedEvent
@@ -87,13 +93,18 @@ export type RecommendationEvent =
   | CartAbandonedEvent
   | WishlistAddedEvent
   | WishlistRemovedEvent
-  | ProductRatedEvent;
+  | ProductRatedEvent
+  | ExperimentDefinedEvent;
 
 export interface ProductStats {
   productId: string;
   purchaseCount: number;
   quantitySold: number;
   revenue: number;
+  /** purchaseCount with older purchases exponentially decayed. */
+  recentPurchaseCount: number;
+  /** quantitySold with older purchases exponentially decayed. */
+  recentQuantitySold: number;
   lastPurchasedAt?: string;
 }
 
@@ -172,6 +183,7 @@ export interface HybridWeights {
   association: number;
   collaborative: number;
   trend: number;
+  embedding: number;
 }
 
 export interface HybridComponents {
@@ -179,6 +191,7 @@ export interface HybridComponents {
   association: number;
   collaborative: number;
   trend: number;
+  embedding: number;
 }
 
 export interface HybridRecommendation {
@@ -263,7 +276,8 @@ export interface EngineSnapshot {
 }
 
 export interface EventStore {
-  append(event: RecommendationEvent): Promise<void>;
+  /** Resolves to false when an event with the same id was already stored. */
+  append(event: RecommendationEvent): Promise<boolean>;
   getAll(): Promise<RecommendationEvent[]>;
   count(): Promise<number>;
   close(): Promise<void>;

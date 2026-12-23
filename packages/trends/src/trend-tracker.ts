@@ -5,6 +5,8 @@ import type {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_TREND_WINDOW_MS = 30 * DAY_MS;
+/** Longer windows are clamped, so older timestamps can be dropped. */
+export const MAX_TREND_WINDOW_MS = 365 * DAY_MS;
 
 /**
  * Tracks purchase timestamps per product and derives short-term momentum by
@@ -13,6 +15,7 @@ export const DEFAULT_TREND_WINDOW_MS = 30 * DAY_MS;
  * deterministic and reproducible when replaying a fixed event log.
  */
 export class TrendTracker {
+  /** Ascending purchase times per product. */
   private readonly timestamps = new Map<string, number[]>();
   private latest = 0;
 
@@ -26,28 +29,28 @@ export class TrendTracker {
 
     for (const item of event.items) {
       const times = this.timestamps.get(item.productId) ?? [];
-      times.push(time);
+      if (times.length === 0 || time >= times[times.length - 1]) {
+        times.push(time);
+      } else {
+        times.splice(countUpTo(times, time), 0, time);
+      }
+      const expired = countUpTo(times, this.latest - 2 * MAX_TREND_WINDOW_MS);
+      if (expired > 0) times.splice(0, expired);
       this.timestamps.set(item.productId, times);
     }
   }
 
-  getTrends(windowMs = DEFAULT_TREND_WINDOW_MS): TrendStat[] {
+  getTrends(requestedWindowMs = DEFAULT_TREND_WINDOW_MS): TrendStat[] {
+    const windowMs = Math.min(requestedWindowMs, MAX_TREND_WINDOW_MS);
     const recentFrom = this.latest - windowMs;
     const previousFrom = this.latest - 2 * windowMs;
     const windowDays = Math.round(windowMs / DAY_MS);
 
     return [...this.timestamps.entries()]
       .map(([productId, times]) => {
-        let recentCount = 0;
-        let previousCount = 0;
-
-        for (const time of times) {
-          if (time > recentFrom) {
-            recentCount += 1;
-          } else if (time > previousFrom) {
-            previousCount += 1;
-          }
-        }
+        const beforeRecent = countUpTo(times, recentFrom);
+        const recentCount = times.length - beforeRecent;
+        const previousCount = beforeRecent - countUpTo(times, previousFrom);
 
         const growthRate = (recentCount - previousCount) / (previousCount + 1);
         // Momentum: recent volume amplified by positive growth, damped by decline.
@@ -79,6 +82,20 @@ export class TrendTracker {
       ]),
     );
   }
+}
+
+/** How many of the ascending times are <= limit (binary search). */
+function countUpTo(times: number[], limit: number): number {
+  let low = 0;
+  let high = times.length;
+
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (times[middle] <= limit) low = middle + 1;
+    else high = middle;
+  }
+
+  return low;
 }
 
 function clamp(value: number, min: number, max: number): number {

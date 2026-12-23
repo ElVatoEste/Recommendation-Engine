@@ -26,6 +26,7 @@
   --color-s-assoc: #7aa2f7;
   --color-s-collab: #56d4a0;
   --color-s-trend: #e06c9f;
+  --color-s-embed: #5ad1e6;
 
   /* Emil-style easing. Built-in CSS easings lack punch. */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);

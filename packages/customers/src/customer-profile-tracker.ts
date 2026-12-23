@@ -5,6 +5,7 @@ import type {
 
 interface MutableProfile {
   products: Map<string, number>;
+  productIds: Set<string>;
   orderCount: number;
   totalSpend: number;
   firstSeenAt: string;
@@ -13,11 +14,12 @@ interface MutableProfile {
 
 export interface CustomerProductSet {
   customerId: string;
-  products: Set<string>;
+  products: ReadonlySet<string>;
 }
 
 export class CustomerProfileTracker {
   private readonly profiles = new Map<string, MutableProfile>();
+  private readonly customersByProduct = new Map<string, Set<string>>();
 
   registerPurchase(event: PurchaseCreatedEvent): void {
     // Purchases without a customer are anonymous and cannot be segmented.
@@ -27,6 +29,7 @@ export class CustomerProfileTracker {
 
     const profile = this.profiles.get(event.customerId) ?? {
       products: new Map<string, number>(),
+      productIds: new Set<string>(),
       orderCount: 0,
       totalSpend: 0,
       firstSeenAt: event.occurredAt,
@@ -44,6 +47,10 @@ export class CustomerProfileTracker {
         item.productId,
         (profile.products.get(item.productId) ?? 0) + 1,
       );
+      profile.productIds.add(item.productId);
+      const buyers = this.customersByProduct.get(item.productId) ?? new Set();
+      buyers.add(event.customerId);
+      this.customersByProduct.set(item.productId, buyers);
       profile.totalSpend += item.quantity * (item.unitPrice ?? 0);
     }
 
@@ -54,14 +61,23 @@ export class CustomerProfileTracker {
     return this.profiles.size;
   }
 
-  getProductSet(customerId: string): Set<string> {
-    return new Set(this.profiles.get(customerId)?.products.keys());
+  getProductSet(customerId: string): ReadonlySet<string> {
+    return this.profiles.get(customerId)?.productIds ?? new Set();
   }
 
-  getProductSets(): CustomerProductSet[] {
-    return [...this.profiles.entries()].map(([customerId, profile]) => ({
-      customerId,
-      products: new Set(profile.products.keys()),
+  /** The customer first, then every customer sharing at least one product. */
+  getRelatedProductSets(customerId: string): CustomerProductSet[] {
+    const related = new Set([customerId]);
+
+    for (const productId of this.getProductSet(customerId)) {
+      for (const buyer of this.customersByProduct.get(productId) ?? []) {
+        related.add(buyer);
+      }
+    }
+
+    return [...related].map((id) => ({
+      customerId: id,
+      products: this.getProductSet(id),
     }));
   }
 

@@ -29,7 +29,7 @@ Recommendation Engine
   |
   +--> Trend Tracker (recent-vs-previous window momentum)
   |
-  +--> Hybrid Recommender (weighted blend of popularity + association + collaborative + trend)
+  +--> Hybrid Recommender (weighted blend of popularity + association + collaborative + trend + embedding)
 ```
 
 ## Current packages
@@ -45,8 +45,8 @@ Recommendation Engine
 - `packages/embeddings`: co-occurrence product embeddings and taste-profile scoring
 - `packages/trends`: windowed trend/momentum signals
 - `packages/hybrid`: weighted, explainable blend of the ranking signals
-- `packages/evaluation`: offline leave-one-out benchmark across strategies
-- `packages/experiments`: A/B variant assignment and conversion tracking
+- `packages/evaluation`: offline leave-one-out benchmark, retrained per fold without the hidden purchases
+- `packages/experiments`: A/B variant assignment and conversion tracking, rebuilt from stored `ExperimentDefined` events
 - `packages/engine`: orchestration layer over ingestion and queries
 - `apps/api`: local HTTP API for manual testing
 - `apps/cli`: HTTP client CLI (tables, colors, interactive purchase, dataset seeding)

@@ -1,5 +1,8 @@
 import type {
   CartAbandonedEvent,
+  ExperimentConfig,
+  ExperimentDefinedEvent,
+  HybridWeights,
   ProductClickedEvent,
   ProductRatedEvent,
   ProductViewedEvent,
@@ -256,6 +259,88 @@ function validateCartAbandonedEvent(value: unknown): CartAbandonedEvent {
   };
 }
 
+function validateAmount(value: unknown, fieldName: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${fieldName} must be a number >= 0.`);
+  }
+
+  return value;
+}
+
+function validateWeights(value: unknown, fieldName: string): HybridWeights {
+  if (typeof value !== "object" || value === null) {
+    throw new Error(`${fieldName} must be an object.`);
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const read = (key: keyof HybridWeights) =>
+    validateAmount(candidate[key] ?? 0, `${fieldName}.${key}`);
+
+  return {
+    popularity: read("popularity"),
+    association: read("association"),
+    collaborative: read("collaborative"),
+    trend: read("trend"),
+    embedding: read("embedding"),
+  };
+}
+
+export function validateExperimentConfig(value: unknown): ExperimentConfig {
+  if (typeof value !== "object" || value === null) {
+    throw new Error("Experiment must be a config { id, variants }.");
+  }
+
+  const { id, variants } = value as Record<string, unknown>;
+
+  if (!isNonEmptyString(id)) {
+    throw new Error("Experiment.id is required.");
+  }
+
+  if (!Array.isArray(variants) || variants.length === 0) {
+    throw new Error("Experiment.variants must contain at least one variant.");
+  }
+
+  const seen = new Set<string>();
+
+  return {
+    id,
+    variants: variants.map((variant, index) => {
+      const field = `Experiment.variants[${index}]`;
+
+      if (typeof variant !== "object" || variant === null) {
+        throw new Error(`${field} must be an object.`);
+      }
+
+      const candidate = variant as Record<string, unknown>;
+
+      if (!isNonEmptyString(candidate.id) || seen.has(candidate.id)) {
+        throw new Error(`${field}.id must be a unique non-empty string.`);
+      }
+      seen.add(candidate.id);
+
+      return {
+        id: candidate.id,
+        allocation: validateAmount(candidate.allocation, `${field}.allocation`),
+        weights:
+          candidate.weights === undefined
+            ? undefined
+            : validateWeights(candidate.weights, `${field}.weights`),
+      };
+    }),
+  };
+}
+
+function validateExperimentDefinedEvent(value: unknown): ExperimentDefinedEvent {
+  const base = validateEventBase(value);
+  const candidate = value as Record<string, unknown>;
+
+  return {
+    ...base,
+    type: "ExperimentDefined",
+    experiment: validateExperimentConfig(candidate.experiment),
+  };
+}
+
 export function validateRecommendationEvent(value: unknown): RecommendationEvent {
   const base = validateEventBase(value);
 
@@ -278,6 +363,8 @@ export function validateRecommendationEvent(value: unknown): RecommendationEvent
       return validateWishlistRemovedEvent(value);
     case "ProductRated":
       return validateProductRatedEvent(value);
+    case "ExperimentDefined":
+      return validateExperimentDefinedEvent(value);
     default:
       throw new Error(`Unsupported event type: ${base.type}`);
   }

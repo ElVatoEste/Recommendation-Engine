@@ -10,16 +10,17 @@ import { useObservatoryStore } from "@/store/observatoryStore";
 type Entity = "customer" | "product";
 
 const DEFAULT_WEIGHTS: HybridWeights = {
-  popularity: 0.25,
-  association: 0.25,
-  collaborative: 0.25,
-  trend: 0.25,
+  popularity: 0.2,
+  association: 0.2,
+  collaborative: 0.2,
+  trend: 0.2,
+  embedding: 0.2,
 };
 
 const WEIGHT_META: Array<{
   key: keyof HybridWeights;
   label: string;
-  series: "pop" | "assoc" | "collab" | "trend";
+  series: "pop" | "assoc" | "collab" | "trend" | "embed";
   desc: string;
 }> = [
   {
@@ -46,6 +47,12 @@ const WEIGHT_META: Array<{
     series: "trend",
     desc: "Recent acceleration. Higher = favour products gaining momentum in the trend window.",
   },
+  {
+    key: "embedding",
+    label: "Embedding",
+    series: "embed",
+    desc: "Taste profile. Higher = favour products bought in the same contexts as what they own.",
+  },
 ];
 
 const seriesColor = {
@@ -53,6 +60,7 @@ const seriesColor = {
   assoc: "var(--color-s-assoc)",
   collab: "var(--color-s-collab)",
   trend: "var(--color-s-trend)",
+  embed: "var(--color-s-embed)",
 } as const;
 
 export function QueryPanel() {
@@ -106,7 +114,7 @@ export function QueryPanel() {
       return { hybrid, collaborative, embedding, popular, trending };
     },
     [entity, selectedCustomerId, k, windowDays,
-      weights.popularity, weights.association, weights.collaborative, weights.trend, revision],
+      weights.popularity, weights.association, weights.collaborative, weights.trend, weights.embedding, revision],
   );
 
   const productOut = useAsyncData(
@@ -197,7 +205,7 @@ export function QueryPanel() {
                 Hybrid weights
               </span>
               <div className="flex items-center gap-3">
-                <span className="tnum text-xs text-neutral-500" title="Sum of the four weights. The blend is normalized, so only the ratio between weights matters.">
+                <span className="tnum text-xs text-neutral-500" title="Sum of the five weights. The blend is normalized, so only the ratio between weights matters.">
                   Σ {weightSum.toFixed(2)}
                 </span>
                 <button
@@ -336,7 +344,7 @@ export function QueryPanel() {
             </Panel>
             <Panel title="Semantic">
               <RankedList
-                series="assoc"
+                series="embed"
                 items={(customerOut.data?.embedding ?? []).map((r) => ({
                   label: r.productId, value: r.score, reason: r.reason,
                 }))}
