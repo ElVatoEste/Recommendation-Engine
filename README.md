@@ -130,6 +130,44 @@ The PostgreSQL integration test is skipped by default. With a reachable database
 RUN_PG_TESTS=1 DATABASE_URL=postgres://app:app@localhost:5432/recommendation_engine bun run test:pg
 ```
 
+## Use it as a library
+
+The engine runs in-process on Node or Bun (ESM only); the API, CLI and web app are not
+needed. Build an installable package from this repo:
+
+```bash
+bun install
+bun pm pack            # builds dist/ and writes recommendation-engine-0.1.0.tgz
+```
+
+Install that file in your project with `npm install <path-to.tgz>` or `bun add <path-to.tgz>`:
+
+```ts
+import { InMemoryEventStore, RecommendationEngine } from "recommendation-engine";
+
+const engine = new RecommendationEngine(new InMemoryEventStore());
+
+await engine.ingestEvent({
+  id: "evt-1",
+  type: "PurchaseCreated",
+  orderId: "ord-1",
+  customerId: "customer-1",
+  occurredAt: new Date().toISOString(),
+  items: [
+    { productId: "bread", quantity: 1, unitPrice: 2.5 },
+    { productId: "milk", quantity: 1, unitPrice: 1.8 },
+  ],
+});
+
+engine.getAssociations("bread");
+engine.getHybridRecommendations("customer-1", 5);
+```
+
+To keep events between runs, pass `new PostgresEventStore(connectionString)` instead
+(apply `migrations/001_postgres_event_store.sql` once, included in the package) and call
+`await engine.initialize()` at startup to load them. Any object implementing the exported
+`EventStore` interface works too.
+
 ## API
 
 Available routes:
@@ -262,6 +300,7 @@ apps/
   cli/                  HTTP client CLI
   playground/           sample dataset runner
 packages/
+  index.ts              public entry point of the library
   engine/               orchestration layer
   customers/            customer profiles + collaborative filtering
   embeddings/           co-occurrence product embeddings
