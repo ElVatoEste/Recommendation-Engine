@@ -42,15 +42,15 @@ export class CustomerProfileTracker {
       profile.firstSeenAt = event.occurredAt;
     }
 
-    for (const item of event.items) {
-      profile.products.set(
-        item.productId,
-        (profile.products.get(item.productId) ?? 0) + 1,
-      );
-      profile.productIds.add(item.productId);
-      const buyers = this.customersByProduct.get(item.productId) ?? new Set();
+    for (const productId of new Set(event.items.map((item) => item.productId))) {
+      profile.products.set(productId, (profile.products.get(productId) ?? 0) + 1);
+      profile.productIds.add(productId);
+      const buyers = this.customersByProduct.get(productId) ?? new Set();
       buyers.add(event.customerId);
-      this.customersByProduct.set(item.productId, buyers);
+      this.customersByProduct.set(productId, buyers);
+    }
+
+    for (const item of event.items) {
       profile.totalSpend += item.quantity * (item.unitPrice ?? 0);
     }
 

@@ -27,8 +27,8 @@ export class TrendTracker {
 
     this.latest = Math.max(this.latest, time);
 
-    for (const item of event.items) {
-      const times = this.timestamps.get(item.productId) ?? [];
+    for (const productId of new Set(event.items.map((item) => item.productId))) {
+      const times = this.timestamps.get(productId) ?? [];
       if (times.length === 0 || time >= times[times.length - 1]) {
         times.push(time);
       } else {
@@ -36,7 +36,7 @@ export class TrendTracker {
       }
       const expired = countUpTo(times, this.latest - 2 * MAX_TREND_WINDOW_MS);
       if (expired > 0) times.splice(0, expired);
-      this.timestamps.set(item.productId, times);
+      this.timestamps.set(productId, times);
     }
   }
 

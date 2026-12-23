@@ -30,7 +30,12 @@ export class ProductStatisticsTracker {
     const time = Number.isNaN(parsed) ? this.latest : parsed;
     this.latest = Math.max(this.latest, time);
 
+    // A product split across several lines is still one purchase.
+    const counted = new Set<string>();
+
     for (const item of event.items) {
+      const purchases = counted.has(item.productId) ? 0 : 1;
+      counted.add(item.productId);
       const current = this.statsByProduct.get(item.productId) ?? {
         productId: item.productId,
         purchaseCount: 0,
@@ -44,10 +49,11 @@ export class ProductStatisticsTracker {
       const carried = decay(decayedAt - current.decayedAt);
       const added = decay(decayedAt - time);
 
-      current.purchaseCount += 1;
+      current.purchaseCount += purchases;
       current.quantitySold += item.quantity;
       current.revenue += item.quantity * (item.unitPrice ?? 0);
-      current.recentPurchaseCount = current.recentPurchaseCount * carried + added;
+      current.recentPurchaseCount =
+        current.recentPurchaseCount * carried + purchases * added;
       current.recentQuantitySold =
         current.recentQuantitySold * carried + item.quantity * added;
       current.decayedAt = decayedAt;

@@ -205,6 +205,36 @@ describe("RecommendationEngine", () => {
     expect(hybrid[0]?.components).toHaveProperty("collaborative");
   });
 
+  it("counts a product repeated across order lines as one purchase", async () => {
+    const engine = new RecommendationEngine(new InMemoryEventStore());
+    await engine.ingestEvent({
+      id: "split",
+      type: "PurchaseCreated",
+      orderId: "split",
+      customerId: "c",
+      occurredAt: "2026-07-04T10:00:00.000Z",
+      items: [
+        { productId: "eggs", quantity: 1, unitPrice: 3 },
+        { productId: "eggs", quantity: 2, unitPrice: 2 },
+        { productId: "milk", quantity: 1, unitPrice: 1 },
+      ],
+    });
+
+    expect(engine.getProductStats("eggs")).toMatchObject({
+      purchaseCount: 1,
+      recentPurchaseCount: 1,
+      quantitySold: 3,
+      recentQuantitySold: 3,
+      revenue: 7,
+    });
+    expect(engine.getAssociations("eggs")[0]?.confidence).toBe(1);
+    expect(engine.getTrends().find((t) => t.productId === "eggs")?.recentCount).toBe(1);
+
+    const profile = engine.getCustomerProfile("c");
+    expect(profile?.products[0]).toEqual({ productId: "eggs", purchaseCount: 1 });
+    expect(profile?.totalSpend).toBe(8);
+  });
+
   it("ignores an event that was already ingested", async () => {
     const engine = new RecommendationEngine(new InMemoryEventStore());
     let notified = 0;
