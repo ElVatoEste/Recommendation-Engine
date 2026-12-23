@@ -3,7 +3,7 @@ import { InMemoryEventStore } from "./in-memory-event-store.ts";
 import { PostgresEventStore } from "./postgres-event-store.ts";
 
 export function createEventStoreFromEnvironment(
-  environment = process.env,
+  environment: Record<string, string | undefined> = process.env,
 ): EventStore {
   const connectionString = environment.DATABASE_URL?.trim();
 
